@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.15)
+project(ray)
+
+find_package(raylib REQUIRED) # This will find the installed package
+
+add_executable(ray main.cpp) # Replace src/main.cpp with your source file(s)
+target_link_libraries(ray PRIVATE raylib) # Link against the found library
