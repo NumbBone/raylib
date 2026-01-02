@@ -2,6 +2,7 @@
 #include <vector>
 #include <cmath>
 #include <raymath.h>
+#include <iostream>
 
 const Color NODE_COLOR = BLACK;
 const Color NODE_HOVER = RED;
@@ -19,6 +20,11 @@ struct world {
 struct collision {
     Vector2 normal;
     float depth = -1.0f;
+};
+
+struct constrains{
+    size_t index0, index1;
+    float dist = 200;
 };
 
 collision find_collision(Vector2 position, const world &w) {
@@ -66,9 +72,10 @@ collision find_collision(Vector2 position, const world &w) {
 
 struct engi {
     std::vector<point_mass> points;
+    std::vector<constrains> constraints;
     Vector2 gravity = {0, 500};
     int draggedPointIndex = -1;
-    float elasticity = 0.8f;
+    float elasticity = 0.6f;
     float friction = 2.0f;
 
     void update(float dt, const world &w) {
@@ -101,8 +108,25 @@ struct engi {
 
             // Add up the new velocity
             p.vel = Vector2Add(vn, vt);
+
+        for (auto const& c : constraints)
+        {
+            Vector2& p0 = points[c.index0].pos;
+            Vector2& p1 = points[c.index0].pos;
+
+            Vector2 delta = Vector2Subtract(p0, p1);
+            float length = Vector2Length(delta);
+
+            Vector2 req_delta = Vector2Scale(delta, (c.dist / length));
+            Vector2 offset = Vector2Subtract(req_delta, delta);
+
+            std::cout << "Vector reqdelta:" << req_delta.x << " " << req_delta.y << std::endl;
+
+            p0 = Vector2Scale(offset, -0.5);
+            p1 = Vector2Scale(offset,  0.5);
         }
     }
+}
 };
 
 int main() {
@@ -112,7 +136,10 @@ int main() {
     engi engine;
     engine.points.push_back({{400, 100}, {0, 0}});
     engine.points.push_back({{350, 150}, {0, 0}});
-    engine.points.push_back({{450, 150}, {0, 0}});
+
+    constrains constrain;
+    constrain.index0 = 0;
+    constrain.index1 = 1;
 
     world the_world;
     int screenW = GetScreenWidth();
@@ -182,4 +209,4 @@ int main() {
 
     CloseWindow();
     return 0;
-}
+};
