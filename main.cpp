@@ -79,54 +79,38 @@ struct engi {
     float friction = 2.0f;
 
     void update(float dt, const world &w) {
-        // Velocity integration
+        // 1. Integrate velocities and positions
         for (int i = 0; i < points.size(); i++) {
             if (i == draggedPointIndex) continue;
             points[i].vel = Vector2Add(points[i].vel, Vector2Scale(gravity, dt));
             points[i].pos = Vector2Add(points[i].pos, Vector2Scale(points[i].vel, dt));
         }
 
-        // Collision response
+        // 2. Collision response
         for (auto &p : points) {
             collision c = find_collision(p.pos, w);
-
-            // Check if collision took place
             if (c.depth < 0.f) continue;
-
-            // Resolve the constraint
             p.pos = Vector2Add(p.pos, Vector2Scale(c.normal, c.depth));
-
-            // Compute the normal & tangential velocity
             auto vn = Vector2Scale(c.normal, Vector2DotProduct(c.normal, p.vel));
             auto vt = Vector2Subtract(p.vel, vn);
-
-            // Apply bouncing
             vn = Vector2Scale(vn, -elasticity);
-
-            // Apply friction
             vt = Vector2Scale(vt, std::exp(-friction * dt));
-
-            // Add up the new velocity
             p.vel = Vector2Add(vn, vt);
+        }
 
-        for (auto const& c : constraints)
-        {
+        // 3. Constraint resolution (run every frame)
+        for (auto const& c : constraints) {
             Vector2& p0 = points[c.index0].pos;
-            Vector2& p1 = points[c.index0].pos;
-
-            Vector2 delta = Vector2Subtract(p0, p1);
+            Vector2& p1 = points[c.index1].pos;
+            Vector2 delta = Vector2Subtract(p1, p0);
             float length = Vector2Length(delta);
-
-            Vector2 req_delta = Vector2Scale(delta, (c.dist / length));
-            Vector2 offset = Vector2Subtract(req_delta, delta);
-
-            std::cout << "Vector reqdelta:" << req_delta.x << " " << req_delta.y << std::endl;
-
-            p0 = Vector2Scale(offset, -0.5);
-            p1 = Vector2Scale(offset,  0.5);
+            if (length == 0) length = 0.0001f;
+            float diff = (length - c.dist) / length;
+            Vector2 correction = Vector2Scale(delta, 0.5f * diff);
+            p0 = Vector2Add(p0, correction);
+            p1 = Vector2Subtract(p1, correction);
         }
     }
-}
 };
 
 int main() {
@@ -140,6 +124,7 @@ int main() {
     constrains constrain;
     constrain.index0 = 0;
     constrain.index1 = 1;
+    engine.constraints.push_back(constrain);
 
     world the_world;
     int screenW = GetScreenWidth();
@@ -190,6 +175,16 @@ int main() {
         BeginDrawing();
         ClearBackground(RAYWHITE);
 
+        for (int i = 0; i < engine.constraints.size(); i++)
+        {
+            DrawLineEx(
+            engine.points[engine.constraints[i].index0].pos,
+            engine.points[engine.constraints[i].index1].pos,
+            10.0f,
+            DARKGRAY
+            );
+        };
+
         for (int i = 0; i < engine.points.size(); i++) {
             Color currentColor = NODE_COLOR;
 
@@ -200,8 +195,9 @@ int main() {
 
             DrawCircleV(engine.points[i].pos, NODE_RADIUS, currentColor);
         }
+        
 
-        EndDrawing();
+            EndDrawing();
 
         // Save mouse position for next frame's velocity calculation
         prevMousePos = mousePos;
