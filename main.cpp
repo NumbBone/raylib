@@ -34,6 +34,7 @@ collision find_collision(Vector2 position, const world &w) {
     float top = w.borders[0].y;
     float bottom = w.borders[2].y;
 
+    // world collisions
     if (position.x - NODE_RADIUS < left) {
         float pen = left - (position.x - NODE_RADIUS); 
         if (pen > c.depth) {
@@ -86,7 +87,7 @@ struct engi {
             points[i].pos = Vector2Add(points[i].pos, Vector2Scale(points[i].vel, dt));
         }
 
-        // 2. Collision response
+        // 2. Collision response with world
         for (auto &p : points) {
             collision c = find_collision(p.pos, w);
             if (c.depth < 0.f) continue;
@@ -98,13 +99,42 @@ struct engi {
             p.vel = Vector2Add(vn, vt);
         }
 
+        for (int i = 0; i < points.size(); i++) {
+            for (int j = i + 1; j < points.size(); j++) {
+                Vector2 delta = Vector2Subtract(points[j].pos, points[i].pos);
+                float distance = Vector2Length(delta);
+                float minDistance = NODE_RADIUS + NODE_RADIUS; // sum of radii
+
+                if (distance < minDistance && distance > 0.0001f) {
+
+                    Vector2 normal = Vector2Scale(delta, 1.0f / distance);
+                    float overlap = minDistance - distance;
+                    Vector2 separation = Vector2Scale(normal, overlap * 0.5f + 0.001f);
+
+                    points[i].pos = Vector2Subtract(points[i].pos, separation);
+                    points[j].pos = Vector2Add(points[j].pos, separation);
+
+                    Vector2 relativeVel = Vector2Subtract(points[j].vel, points[i].vel);
+                    float velAlongNormal = Vector2DotProduct(relativeVel, normal);
+
+                    if (velAlongNormal < 0) {
+                        Vector2 impulse = Vector2Scale(normal, -velAlongNormal * 0.5f * elasticity);
+                        points[i].vel = Vector2Subtract(points[i].vel, impulse);
+                        points[j].vel = Vector2Add(points[j].vel, impulse);
+                    }
+                }
+            }
+        }
+
         // 3. Constraint resolution (run every frame)
         for (auto const& c : constraints) {
             Vector2& p0 = points[c.index0].pos;
             Vector2& p1 = points[c.index1].pos;
+
             Vector2 delta = Vector2Subtract(p1, p0);
             float length = Vector2Length(delta);
             if (length == 0) length = 0.0001f;
+
             float diff = (length - c.dist) / length;
             Vector2 correction = Vector2Scale(delta, 0.5f * diff);
             p0 = Vector2Add(p0, correction);
@@ -120,11 +150,17 @@ int main() {
     engi engine;
     engine.points.push_back({{400, 100}, {0, 0}});
     engine.points.push_back({{350, 150}, {0, 0}});
+    engine.points.push_back({{450, 150}, {0, 0}});
 
     constrains constrain;
     constrain.index0 = 0;
     constrain.index1 = 1;
     engine.constraints.push_back(constrain);
+
+    constrains constrain2;
+    constrain2.index0 = 2; 
+    constrain2.index1 = 0; 
+    engine.constraints.push_back(constrain2);
 
     world the_world;
     int screenW = GetScreenWidth();
