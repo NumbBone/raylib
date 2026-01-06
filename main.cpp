@@ -7,6 +7,8 @@
 const Color NODE_COLOR = BLACK;
 const Color NODE_HOVER = RED;
 const float NODE_RADIUS = 15.0f;
+const float SPRING_FORCE = 500.0f;
+const float SPRING_DAMPING = 0.8f;
 
 struct point_mass {
     Vector2 pos;
@@ -80,14 +82,34 @@ struct engi {
     float friction = 2.0f;
 
     void update(float dt, const world &w) {
-        // 1. Integrate velocities and positions
+        for (auto const& c : constraints) {
+            Vector2& p0 = points[c.index0].pos;
+            Vector2& p1 = points[c.index1].pos;
+
+            Vector2 delta = Vector2Subtract(p1, p0);
+            float length = Vector2Length(delta);
+            if (length < 0.0001f) length = 0.0001f;
+
+            Vector2 direction = Vector2Scale(delta, 1.0f / length);
+            
+            float displacement = length - c.dist;
+            
+            Vector2 relativeVel = Vector2Subtract(points[c.index1].vel, points[c.index0].vel);
+            float dampingForce = Vector2DotProduct(relativeVel, direction) * SPRING_DAMPING;
+            
+            float forceMagnitude = SPRING_FORCE * displacement + dampingForce;
+            
+            Vector2 force = Vector2Scale(direction, forceMagnitude);
+            points[c.index0].vel = Vector2Add(points[c.index0].vel, Vector2Scale(force, dt));
+            points[c.index1].vel = Vector2Subtract(points[c.index1].vel, Vector2Scale(force, dt));
+        }
+
         for (int i = 0; i < points.size(); i++) {
             if (i == draggedPointIndex) continue;
             points[i].vel = Vector2Add(points[i].vel, Vector2Scale(gravity, dt));
             points[i].pos = Vector2Add(points[i].pos, Vector2Scale(points[i].vel, dt));
         }
 
-        // 2. Collision response with world
         for (auto &p : points) {
             collision c = find_collision(p.pos, w);
             if (c.depth < 0.f) continue;
@@ -99,6 +121,7 @@ struct engi {
             p.vel = Vector2Add(vn, vt);
         }
 
+        // 2.5. Dot-to-dot collision detection and response
         for (int i = 0; i < points.size(); i++) {
             for (int j = i + 1; j < points.size(); j++) {
                 Vector2 delta = Vector2Subtract(points[j].pos, points[i].pos);
@@ -125,21 +148,6 @@ struct engi {
                 }
             }
         }
-
-        // 3. Constraint resolution (run every frame)
-        for (auto const& c : constraints) {
-            Vector2& p0 = points[c.index0].pos;
-            Vector2& p1 = points[c.index1].pos;
-
-            Vector2 delta = Vector2Subtract(p1, p0);
-            float length = Vector2Length(delta);
-            if (length == 0) length = 0.0001f;
-
-            float diff = (length - c.dist) / length;
-            Vector2 correction = Vector2Scale(delta, 0.5f * diff);
-            p0 = Vector2Add(p0, correction);
-            p1 = Vector2Subtract(p1, correction);
-        }
     }
 };
 
@@ -148,19 +156,49 @@ int main() {
     SetTargetFPS(60);
 
     engi engine;
-    engine.points.push_back({{400, 100}, {0, 0}});
-    engine.points.push_back({{350, 150}, {0, 0}});
-    engine.points.push_back({{450, 150}, {0, 0}});
+    // Create square: 4 dots at corners
+    engine.points.push_back({{350, 200}, {0, 0}});    // top-left (0)
+    engine.points.push_back({{450, 200}, {0, 0}});    // top-right (1)
+    engine.points.push_back({{450, 300}, {0, 0}});    // bottom-right (2)
+    engine.points.push_back({{350, 300}, {0, 0}});    // bottom-left (3)
 
-    constrains constrain;
-    constrain.index0 = 0;
-    constrain.index1 = 1;
-    engine.constraints.push_back(constrain);
+    // Connect diagonals
+    constrains diagonal1;
+    diagonal1.index0 = 0;  // top-left
+    diagonal1.index1 = 2;  // bottom-right
+    diagonal1.dist = 141.4f;  // diagonal distance sqrt(100^2 + 100^2)
+    engine.constraints.push_back(diagonal1);
 
-    constrains constrain2;
-    constrain2.index0 = 2; 
-    constrain2.index1 = 0; 
-    engine.constraints.push_back(constrain2);
+    constrains diagonal2;
+    diagonal2.index0 = 1;  // top-right
+    diagonal2.index1 = 3;  // bottom-left
+    diagonal2.dist = 141.4f;  // diagonal distance
+    engine.constraints.push_back(diagonal2);
+
+    // Connect edges to complete the square
+    constrains edge0;
+    edge0.index0 = 0;  // top-left
+    edge0.index1 = 1;  // top-right
+    edge0.dist = 100.0f;
+    engine.constraints.push_back(edge0);
+
+    constrains edge1;
+    edge1.index0 = 1;  // top-right
+    edge1.index1 = 2;  // bottom-right
+    edge1.dist = 100.0f;
+    engine.constraints.push_back(edge1);
+
+    constrains edge2;
+    edge2.index0 = 2;  // bottom-right
+    edge2.index1 = 3;  // bottom-left
+    edge2.dist = 100.0f;
+    engine.constraints.push_back(edge2);
+
+    constrains edge3;
+    edge3.index0 = 3;  // bottom-left
+    edge3.index1 = 0;  // top-left
+    edge3.dist = 100.0f;
+    engine.constraints.push_back(edge3);
 
     world the_world;
     int screenW = GetScreenWidth();
